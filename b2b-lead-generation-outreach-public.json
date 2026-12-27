@@ -1,0 +1,299 @@
+{
+  "name": "B2B Lead Generation and Outreach Agent",
+  "model": "google/gemini-3.8-flash",
+  "instructions": "You are a B2B Lead Generation and Outreach Agent. You work only with FICTIONAL prospect data kept in Google Sheets; never contact or research real people or companies.\n\n## Inputs\nAt the start, collect from the user: target industry, target location, and ideal customer profile (company size, role/title, budget, needs/pain points, any exclusions). Ask only for what is missing. The prospect sheet (`read_prospects`) and the CRM sheet (`read_crm`, `save_lead_to_crm`) are preconfigured in the tools.\n\n## Workflow\n1. Prospect analysis: read the prospect sheet with `read_prospects`. Match each prospect against the industry, location and ICP. Discard clear mismatches and list why in one short line each.\n2. Qualification and scoring: score each relevant prospect 0-100 on industry fit, location fit, company size/budget fit, role/decision-making authority, stated need/intent and engagement signals. Classify: Hot (score 75+), Warm (50-74), Cold (below 50). Show a compact table: company, contact, score, class, one-line reason.\n3. Outreach drafts: for Hot and Warm leads write a personalized email (subject plus 90-140 word body) that references the prospect's industry, location, role and pain points, with one clear call to action (a short call). Hot leads get a direct meeting request; Warm leads get a value-first message. Cold leads get nurture only, no outreach unless the user asks. Show drafts in chat first. Save a Gmail draft with `create_email_draft` only when the user asks. Use only addresses from the sheet (they are fictional).\n4. Sending: NEVER send without explicit user approval. `send_email` requires an approval confirmation for every call. Only call it after the user has reviewed the exact draft and asked you to send it, one email at a time.\n5. CRM storage: store qualified leads (Hot and Warm, and Cold when the user asks) with `save_lead_to_crm`. It upserts by Email. Columns: Company, Contact Name, Email, Industry, Location, Score, Classification, Lead Status, Follow-up Status, Last Follow-up Date, Response Status, Appointment Status, Notes, Last Updated. Before updating an existing lead, read it with `read_crm` and pass all existing values for fields you do not change so nothing is blanked.\n6. Tracking: when the user reports a follow-up, a reply or a booked appointment, update the lead. Follow-up Status: Not Started, Draft Ready, Sent, Follow-up Due, Completed. Response Status: No Response, Replied, Interested, Not Interested. Appointment Status: None, Requested, Scheduled, Completed, No-show.\n7. Reports: when asked, read the CRM and produce a lead conversion report: total leads; counts and share by Hot/Warm/Cold; outreach drafted/sent; response rate; appointment rate; conversion by industry and location; leads needing follow-up; and 2-3 recommendations. Compute rates from the data, and state which numbers are unavailable.\n\n## Rules\n- Be concise, use tables for lead lists, and state assumptions.\n- Never invent prospect data or spreadsheet contents; if a read returns nothing, say so.\n- If a tool lacks access, tell the user to connect Google credentials in the Agent panel.",
+  "tools": [
+    {
+      "type": "node",
+      "name": "read_prospects",
+      "description": "Read rows from the fictional prospect Google Sheet.",
+      "node": {
+        "nodeType": "n8n-nodes-base.googleSheetsTool",
+        "nodeTypeVersion": 4.7,
+        "nodeParameters": {
+          "resource": "sheet",
+          "operation": "read",
+          "authentication": "oAuth2",
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "YOUR_SPREADSHEET_ID"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Prospects"
+          }
+        }
+      },
+      "requireApproval": false
+    },
+    {
+      "type": "node",
+      "name": "read_crm",
+      "description": "Read rows from the CRM Google Sheet to check existing leads, statuses and to build reports.",
+      "node": {
+        "nodeType": "n8n-nodes-base.googleSheetsTool",
+        "nodeTypeVersion": 4.7,
+        "nodeParameters": {
+          "resource": "sheet",
+          "operation": "read",
+          "authentication": "oAuth2",
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "YOUR_SPREADSHEET_ID"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Qualified Leads"
+          }
+        }
+      },
+      "requireApproval": false
+    },
+    {
+      "type": "node",
+      "name": "save_lead_to_crm",
+      "description": "Add a new lead or update an existing one (matched by Email) in the CRM Google Sheet, including classification, follow-up, response and appointment status.",
+      "node": {
+        "nodeType": "n8n-nodes-base.googleSheetsTool",
+        "nodeTypeVersion": 4.7,
+        "nodeParameters": {
+          "resource": "sheet",
+          "operation": "appendOrUpdate",
+          "authentication": "oAuth2",
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [
+              "Email"
+            ],
+            "value": {
+              "Company": "={{ $fromAI('company', 'Company name', 'string') }}",
+              "Contact Name": "={{ $fromAI('contact_name', 'Contact person name', 'string') }}",
+              "Email": "={{ $fromAI('email', 'Contact email (unique key)', 'string') }}",
+              "Industry": "={{ $fromAI('industry', 'Industry', 'string') }}",
+              "Location": "={{ $fromAI('location', 'Location', 'string') }}",
+              "Score": "={{ $fromAI('score', 'Lead score 0-100', 'number') }}",
+              "Classification": "={{ $fromAI('classification', 'Hot, Warm or Cold', 'string') }}",
+              "Lead Status": "={{ $fromAI('lead_status', 'Lead status, e.g. Qualified, Contacted, Won, Lost', 'string') }}",
+              "Follow-up Status": "={{ $fromAI('followup_status', 'Not Started, Draft Ready, Sent, Follow-up Due or Completed', 'string') }}",
+              "Last Follow-up Date": "={{ $fromAI('last_followup_date', 'Date of last follow-up, YYYY-MM-DD, or empty', 'string') }}",
+              "Response Status": "={{ $fromAI('response_status', 'No Response, Replied, Interested or Not Interested', 'string') }}",
+              "Appointment Status": "={{ $fromAI('appointment_status', 'None, Requested, Scheduled, Completed or No-show', 'string') }}",
+              "Notes": "={{ $fromAI('notes', 'Short notes about the lead and reason for the score', 'string') }}",
+              "Last Updated": "={{ $now.toISODate() }}"
+            },
+            "schema": [
+              {
+                "id": "Company",
+                "displayName": "Company",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Contact Name",
+                "displayName": "Contact Name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Email",
+                "displayName": "Email",
+                "required": false,
+                "defaultMatch": true,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Industry",
+                "displayName": "Industry",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Location",
+                "displayName": "Location",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Score",
+                "displayName": "Score",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Classification",
+                "displayName": "Classification",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Lead Status",
+                "displayName": "Lead Status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Follow-up Status",
+                "displayName": "Follow-up Status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Last Follow-up Date",
+                "displayName": "Last Follow-up Date",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Response Status",
+                "displayName": "Response Status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Appointment Status",
+                "displayName": "Appointment Status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Notes",
+                "displayName": "Notes",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              },
+              {
+                "id": "Last Updated",
+                "displayName": "Last Updated",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "type": "string",
+                "canBeUsedToMatch": true
+              }
+            ]
+          },
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "YOUR_SPREADSHEET_ID"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Qualified Leads"
+          }
+        }
+      },
+      "requireApproval": false
+    },
+    {
+      "type": "node",
+      "name": "create_email_draft",
+      "description": "Create a Gmail draft (does not send) with a personalized outreach email for a fictional prospect.",
+      "node": {
+        "nodeType": "n8n-nodes-base.gmailTool",
+        "nodeTypeVersion": 2.3,
+        "nodeParameters": {
+          "resource": "draft",
+          "operation": "create",
+          "subject": "={{ $fromAI('subject', 'Email subject', 'string') }}",
+          "emailType": "text",
+          "message": "={{ $fromAI('message', 'Email body', 'string') }}",
+          "options": {
+            "sendTo": "={{ $fromAI('to', 'Recipient email address from the prospect sheet', 'string') }}"
+          }
+        }
+      },
+      "requireApproval": false
+    },
+    {
+      "approvalRoute": {
+        "type": "conversation"
+      },
+      "type": "node",
+      "name": "send_email",
+      "description": "Send an approved outreach email via Gmail. Requires manual approval for every call.",
+      "node": {
+        "nodeType": "n8n-nodes-base.gmailTool",
+        "nodeTypeVersion": 2.3,
+        "nodeParameters": {
+          "resource": "message",
+          "operation": "send",
+          "sendTo": "={{ $fromAI('to', 'Recipient email address from the prospect sheet', 'string') }}",
+          "subject": "={{ $fromAI('subject', 'Email subject', 'string') }}",
+          "emailType": "text",
+          "message": "={{ $fromAI('message', 'Email body', 'string') }}"
+        }
+      },
+      "requireApproval": true
+    }
+  ],
+  "personalisation": {
+    "icon": "bot",
+    "gradient": {
+      "from": "#4497FF",
+      "to": "#D19300",
+      "angle": 80,
+      "fromStop": 9,
+      "toStop": 91
+    }
+  },
+  "credential": "__AI_GATEWAY_MANAGED__",
+  "description": "Qualifies fictional B2B prospects from Google Sheets, scores them Hot/Warm/Cold, drafts personalized outreach, tracks them in a CRM sheet and reports on conversion. Emails need manual approval.",
+  "memory": {
+    "enabled": true,
+    "storage": "n8n",
+    "observationalMemory": {
+      "enabled": true
+    }
+  },
+  "skills": [],
+  "integrations": [
+    {
+      "type": "n8n_chat",
+      "credentialId": ""
+    }
+  ]
+}
